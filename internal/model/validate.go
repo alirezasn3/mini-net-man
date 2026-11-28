@@ -503,7 +503,7 @@ func (r FWRule) Validate() error {
 		return fmt.Errorf("invalid chain %q", r.Chain)
 	}
 	nat := r.Chain == ChainPrerouting || r.Chain == ChainPostrouting
-	marking := r.Action == ActionMarkConnection || r.Action == ActionRestoreMark
+	marking := r.Action == ActionMarkConnection || r.Action == ActionRestoreMark || r.Action == ActionSetDSCP
 	switch r.Chain {
 	case ChainMangle:
 		if r.Action != ActionClampMSS {
@@ -511,7 +511,7 @@ func (r FWRule) Validate() error {
 		}
 	case ChainMangleIn, ChainMangleOut:
 		if !marking && r.Action != ActionAddSrcToList && r.Action != ActionAddDstToList {
-			return fmt.Errorf("the %s chain only takes %s, %s and the add-to-list rules", r.Chain, ActionMarkConnection, ActionRestoreMark)
+			return fmt.Errorf("the %s chain only takes %s, %s, %s and the add-to-list rules", r.Chain, ActionMarkConnection, ActionRestoreMark, ActionSetDSCP)
 		}
 	}
 	switch r.Action {
@@ -525,6 +525,13 @@ func (r FWRule) Validate() error {
 		}
 		if r.Action == ActionMarkConnection && r.Mark == 0 {
 			return fmt.Errorf("mark-connection needs a mark above 0")
+		}
+	case ActionSetDSCP:
+		if r.Chain != ChainMangleIn && r.Chain != ChainMangleOut {
+			return fmt.Errorf("%s only works in the mangle-in and mangle-out chains", ActionSetDSCP)
+		}
+		if r.SetDSCP < 0 || r.SetDSCP > MaxDSCP {
+			return fmt.Errorf("set_dscp must be between 0 and %d", MaxDSCP)
 		}
 	case ActionClampMSS:
 		if r.Chain != ChainMangle {
@@ -566,6 +573,9 @@ func (r FWRule) Validate() error {
 		}
 	default:
 		return fmt.Errorf("invalid action %q", r.Action)
+	}
+	if r.DSCP < 0 || r.DSCP > MaxDSCP {
+		return fmt.Errorf("dscp must be between 0 (any) and %d", MaxDSCP)
 	}
 	if !validFamily(r.Family) {
 		return fmt.Errorf("invalid family %q", r.Family)

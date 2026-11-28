@@ -153,6 +153,9 @@ func renderVariant(r model.FWRule, v ruleVariant) []string {
 	for _, l := range v.dst {
 		head = append(head, ipw+" daddr "+neq(l.not)+"@"+l.name)
 	}
+	if r.DSCP != 0 {
+		head = append(head, fmt.Sprintf("%s dscp %d", ipw, r.DSCP))
+	}
 	hasPorts := (r.Proto == "tcp" || r.Proto == "udp") && (r.SrcPort != "" || r.DstPort != "")
 	switch r.Proto {
 	case "tcp", "udp":
@@ -180,6 +183,8 @@ func renderVariant(r model.FWRule, v ruleVariant) []string {
 		tail = append(tail, fmt.Sprintf("ct mark set %d meta mark set %d", r.Mark, r.Mark))
 	case model.ActionRestoreMark:
 		tail = append(tail, "ct mark != 0 meta mark set ct mark")
+	case model.ActionSetDSCP:
+		tail = append(tail, fmt.Sprintf("%s dscp set %d", ipw, r.SetDSCP))
 	case model.ActionAddSrcToList, model.ActionAddDstToList:
 		field := ipw + " saddr"
 		if r.Action == model.ActionAddDstToList {

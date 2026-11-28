@@ -483,6 +483,121 @@ sleep 1`)
 	between("other interface, v4", serverMSS("10.62.0.2"), 1400, 1460)
 }
 
+// set-dscp tags traffic the next machine can recognise, and the dscp match
+// reads the tag. Real ICMP goes client -> this box (forwarding) -> server; the
+// server counts what arrives. A ping that comes back also proves the IPv4 header
+// checksum was fixed up after the rewrite.
+func TestSetDSCP(t *testing.T) {
+	v := newEnv(t)
+	sh(t, `
+echo 1 > /proc/sys/net/ipv4/ip_forward
+echo 1 > /proc/sys/net/ipv6/conf/all/forwarding
+for n in cli srv; do ip netns add $n; done
+ip link add rc0 type veth peer name c0 netns cli
+ip link add rs0 type veth peer name s0 netns srv
+ip link set rc0 up; ip link set rs0 up
+ip addr add 10.61.0.1/24 dev rc0; ip addr add fd61::1/64 dev rc0 nodad
+ip addr add 10.62.0.1/24 dev rs0; ip addr add fd62::1/64 dev rs0 nodad
+ip netns exec cli sh -c 'ip link set lo up; ip link set c0 up; ip addr add 10.61.0.2/24 dev c0; ip addr add fd61::2/64 dev c0 nodad; ip route add 10.62.0.0/24 via 10.61.0.1; ip route add fd62::/64 via fd61::1'
+ip netns exec srv sh -c 'ip link set lo up; ip link set s0 up; ip addr add 10.62.0.2/24 dev s0; ip addr add fd62::2/64 dev s0 nodad; ip route add 10.61.0.0/24 via 10.62.0.1; ip route add fd61::/64 via fd62::1'
+ip netns exec srv sh -c '
+nft add table inet t
+nft add chain inet t c "{ type filter hook input priority 0; }"
+for n in v4any v4tag v4tagecn v6any v6tag v6tagecn; do nft add counter inet t $n; done
+nft add rule inet t c ip protocol icmp counter name v4any
+nft add rule inet t c ip protocol icmp ip dscp 10 counter name v4tag
+nft add rule inet t c ip protocol icmp @nh,8,8 0x29 counter name v4tagecn
+nft add rule inet t c meta l4proto ipv6-icmp icmpv6 type echo-request counter name v6any
+nft add rule inet t c meta l4proto ipv6-icmp icmpv6 type echo-request ip6 dscp 10 counter name v6tag
+nft add rule inet t c meta l4proto ipv6-icmp icmpv6 type echo-request @nh,10,2 0x1 ip6 dscp 10 counter name v6tagecn'
+sleep 1`)
+	t.Cleanup(func() { try("ip netns del cli; ip netns del srv") })
+
+	count := func(name string) int {
+		t.Helper()
+		out := sh(t, "ip netns exec srv nft list counter inet t "+name)
+		var n int
+		if _, err := fmt.Sscanf(out[strings.Index(out, "packets"):], "packets %d", &n); err != nil {
+			t.Fatalf("no count in %q", out)
+		}
+		return n
+	}
+	// ping sends one echo with the given TOS / traffic class byte (ECN = low 2 bits).
+	ping := func(addr, tos string) error {
+		p := "ping"
+		if strings.Contains(addr, ":") {
+			p = "ping -6"
+		}
+		out, err := try("ip netns exec cli " + p + " -c 1 -W 1 -Q " + tos + " " + addr)
+		if err != nil {
+			return fmt.Errorf("%w: %s", err, strings.TrimSpace(out))
+		}
+		return nil
+	}
+
+	// Warm up neighbour discovery (the first IPv6 packet can take over a
+	// second), then start the counters from zero.
+	sh(t, "ip netns exec cli ping -c 1 -W 5 10.62.0.2; ip netns exec cli ping -6 -c 1 -W 5 fd62::2")
+	sh(t, "ip netns exec srv nft reset counters table inet t")
+
+	// No rule: nothing arrives tagged, but ping works and is counted.
+	if err := ping("10.62.0.2", "0x01"); err != nil {
+		t.Fatalf("v4 ping without rules: %v", err)
+	}
+	if err := ping("fd62::2", "0x01"); err != nil {
+		t.Fatalf("v6 ping without rules: %v", err)
+	}
+	if count("v4any") != 1 || count("v6any") != 1 || count("v4tag") != 0 || count("v6tag") != 0 {
+		t.Fatalf("baseline wrong: v4any %d v6any %d v4tag %d v6tag %d", count("v4any"), count("v6any"), count("v4tag"), count("v6tag"))
+	}
+
+	// Tag everything from the client with 10, for both families.
+	v.update(t, func(c *model.Config) {
+		c.Firewall.Rules = []model.FWRule{{ID: "t", Chain: "mangle-in", Action: "set-dscp", InIface: "rc0", SetDSCP: 10}}
+	})
+	contains(t, "nft", sh(t, "nft list table inet mini-net-man"), "ip dscp set af11", "ip6 dscp set af11")
+	if err := ping("10.62.0.2", "0x01"); err != nil {
+		t.Fatalf("v4 ping with set-dscp (checksum?): %v", err)
+	}
+	if err := ping("fd62::2", "0x01"); err != nil {
+		t.Fatalf("v6 ping with set-dscp: %v", err)
+	}
+	for _, c := range []string{"v4tag", "v4tagecn", "v6tag", "v6tagecn"} {
+		if count(c) != 1 {
+			t.Errorf("%s = %d, want 1 (tagged with DSCP 10, ECN bit kept)", c, count(c))
+		}
+	}
+
+	// A different value, and a rule that only applies to one source.
+	v.update(t, func(c *model.Config) {
+		c.Firewall.Rules = []model.FWRule{{ID: "t", Chain: "mangle-in", Action: "set-dscp", InIface: "rc0", Src: "10.61.0.99", SetDSCP: 10}}
+	})
+	before := count("v4tag")
+	if err := ping("10.62.0.2", "0"); err != nil {
+		t.Fatal(err)
+	}
+	if count("v4tag") != before {
+		t.Error("a rule for another source tagged this client")
+	}
+
+	// The dscp match: drop forwarded ICMP that carries DSCP 10, however it got it.
+	v.update(t, func(c *model.Config) {
+		c.Firewall.Rules = []model.FWRule{{ID: "d", Chain: "forward", Action: "drop", Proto: "icmp", DSCP: 10}, {ID: "d6", Chain: "forward", Action: "drop", Proto: "icmpv6", DSCP: 10}}
+	})
+	if err := ping("10.62.0.2", "0x28"); err == nil {
+		t.Error("v4 packet with DSCP 10 got through the dscp drop rule")
+	}
+	if err := ping("fd62::2", "0x28"); err == nil {
+		t.Error("v6 packet with DSCP 10 got through the dscp drop rule")
+	}
+	if err := ping("10.62.0.2", "0x20"); err != nil {
+		t.Errorf("v4 packet with another DSCP was dropped: %v", err)
+	}
+	if err := ping("fd62::2", "0x20"); err != nil {
+		t.Errorf("v6 packet with another DSCP was dropped: %v", err)
+	}
+}
+
 // A trailing * matches any interface name with that prefix, and only those.
 func TestInterfaceWildcard(t *testing.T) {
 	v := newEnv(t)

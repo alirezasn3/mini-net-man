@@ -96,6 +96,8 @@ Normally the routing table alone decides where a reply goes. If two links carry 
 
 **Rules in `mangle-in` and `mangle-out` don't stop at the first match.** Marking and adding to a list are not verdicts: after one matches, the following rules in the chain are still checked. If several `mark-connection` rules match the same packet, the **last** one wins (it overwrites the mark), so put the general rule first and the more specific one after it. There is no "passthrough: no" (a rule that ends the chain); to keep a packet out of a later rule, make that rule's match exclude it (for example `!` in front of an address list).
 
+**Telling clients apart on the next machine (DSCP).** After masquerade the next machine only sees your tunnel address. To keep the distinction, tag the traffic first: in `mangle-in` add a `set-dscp` rule with *Source* `10.0.0.2` and *Set DSCP to* 10. The tag lives in the packet header, so it survives masquerade and the tunnel. On the other machine add a rule with *DSCP* 10 (for example `mark-connection` in `mangle-in`) and route on that mark. Don't rely on it across networks you don't control, since routers may rewrite DSCP.
+
 Forwarded traffic works the same way: add `restore-mark` to `mangle-in` (after the `mark-connection` rules) so the reply direction of a forwarded connection is routed by the mark too. Marks are also what other tools such as WireGuard's `FwMark` use, so pick numbers that don't clash with them.
 
 ## Interfaces and bridges

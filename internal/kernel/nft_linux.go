@@ -453,6 +453,9 @@ func buildVariant(r model.FWRule, v ruleVariant, sets map[string]*nftables.Set) 
 			head = append(head, e...)
 		}
 	}
+	if r.DSCP != 0 {
+		head = append(head, matchDSCP(v.fam == "ipv6", r.DSCP)...)
+	}
 	protos := map[string]byte{"tcp": unix.IPPROTO_TCP, "udp": unix.IPPROTO_UDP, "icmp": unix.IPPROTO_ICMP, "icmpv6": unix.IPPROTO_ICMPV6}
 	if p, ok := protos[r.Proto]; ok {
 		head = append(head, &expr.Meta{Key: expr.MetaKeyL4PROTO, Register: 1}, &expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: []byte{p}})
@@ -480,7 +483,9 @@ func buildVariant(r model.FWRule, v ruleVariant, sets map[string]*nftables.Set) 
 	}
 
 	var tail []expr.Any
-	if v.add == "" {
+	if r.Action == model.ActionSetDSCP {
+		tail = setDSCP(v.fam == "ipv6", r.SetDSCP)
+	} else if v.add == "" {
 		var err error
 		if tail, err = action(r); err != nil {
 			return nil, err
@@ -567,6 +572,32 @@ func action(r model.FWRule) ([]expr.Any, error) {
 		return append(out, nat), nil
 	}
 	return nil, fmt.Errorf("unknown action %q", r.Action)
+}
+
+// matchDSCP is true for packets whose DSCP equals dscp.
+func matchDSCP(v6 bool, dscp int) []expr.Any {
+	off, size, mask, _, _ := dscpLayout(v6)
+	return []expr.Any{
+		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: off, Len: size},
+		&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: size, Mask: mask, Xor: make([]byte, size)},
+		&expr.Cmp{Op: expr.CmpOpEq, Register: 1, Data: dscpBytes(v6, dscp)},
+	}
+}
+
+// setDSCP writes dscp into the packet. IPv4 has a header checksum, which the
+// kernel fixes up for us (offset 10); IPv6 has none, and the transport
+// checksums don't cover this field in either family.
+func setDSCP(v6 bool, dscp int) []expr.Any {
+	off, size, _, keep, _ := dscpLayout(v6)
+	write := &expr.Payload{OperationType: expr.PayloadWrite, SourceRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: off, Len: size}
+	if !v6 {
+		write.CsumType, write.CsumOffset = expr.CsumTypeInet, 10
+	}
+	return []expr.Any{
+		&expr.Payload{DestRegister: 1, Base: expr.PayloadBaseNetworkHeader, Offset: off, Len: size},
+		&expr.Bitwise{SourceRegister: 1, DestRegister: 1, Len: size, Mask: keep, Xor: dscpBytes(v6, dscp)},
+		write,
+	}
 }
 
 // clampMSS matches connection setup (SYN or SYN-ACK, not RST) and rewrites the

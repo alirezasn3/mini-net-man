@@ -137,6 +137,12 @@ func usesLists(r model.FWRule) bool {
 	return r.SrcList != "" || r.DstList != "" || r.Action == model.ActionAddSrcToList || r.Action == model.ActionAddDstToList
 }
 
+// usesDSCP is true for rules that read or write the DSCP field, which sits in a
+// different place in IPv4 and IPv6, so such a rule needs one form per family.
+func usesDSCP(r model.FWRule) bool {
+	return r.DSCP != 0 || r.Action == model.ActionSetDSCP
+}
+
 func listAlternatives(ref string, v6 bool) [][]setRef {
 	name, not := model.SplitListRef(ref)
 	if name == "" {
@@ -151,7 +157,7 @@ func listAlternatives(ref string, v6 bool) [][]setRef {
 
 func ruleVariants(r model.FWRule) []ruleVariant {
 	fam := r.EffFamily()
-	if !usesLists(r) {
+	if !usesLists(r) && !usesDSCP(r) {
 		return []ruleVariant{{fam: fam}}
 	}
 	fams := []string{fam}

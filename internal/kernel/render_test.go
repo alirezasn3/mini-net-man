@@ -100,3 +100,22 @@ func TestRenderMarking(t *testing.T) {
 		}
 	}
 }
+
+func TestRenderDSCP(t *testing.T) {
+	out := RenderNFT(model.Firewall{Rules: []model.FWRule{
+		{Chain: "mangle-in", Action: "set-dscp", Src: "10.0.0.2", SetDSCP: 10},
+		{Chain: "mangle-in", Action: "set-dscp", Family: "", SetDSCP: 0, InIface: "wg0"},
+		{Chain: "mangle-in", Action: "mark-connection", DSCP: 10, Mark: 5},
+	}})
+	for _, want := range []string{
+		"ip saddr 10.0.0.2 ip dscp set 10",
+		`iifname "wg0" ip dscp set 0`,
+		`iifname "wg0" ip6 dscp set 0`,
+		"ip dscp 10 ct mark set 5 meta mark set 5",
+		"ip6 dscp 10 ct mark set 5 meta mark set 5",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("missing %q in:\n%s", want, out)
+		}
+	}
+}

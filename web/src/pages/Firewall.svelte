@@ -39,7 +39,7 @@
   }
 
   const chains = ['input', 'forward', 'output', 'mangle', 'mangle-in', 'mangle-out', 'dstnat', 'srcnat']
-  const actions = ['accept', 'drop', 'reject', 'return', 'masquerade', 'dnat', 'snat', 'clamp-mss', 'mark-connection', 'restore-mark', 'add-src-to-list', 'add-dst-to-list']
+  const actions = ['accept', 'drop', 'reject', 'return', 'masquerade', 'dnat', 'snat', 'clamp-mss', 'mark-connection', 'restore-mark', 'set-dscp', 'add-src-to-list', 'add-dst-to-list']
   const match = (r) =>
     r.default ? 'everything not matched above' : [
       r.family && r.family.replace('ipv', 'IPv'),
@@ -53,11 +53,12 @@
       r.dst_list && `to list ${r.dst_list}`,
       r.dst_port && `dport ${r.dst_port}`,
       r.conn_state && `state ${r.conn_state}`,
+      r.dscp ? `dscp ${r.dscp}` : '',
     ]
       .filter(Boolean)
       .join(' ') || 'any'
   const dur = (n) => (n % 86400 === 0 ? `${n / 86400}d` : n % 3600 === 0 ? `${n / 3600}h` : n % 60 === 0 ? `${n / 60}m` : `${n}s`)
-  const target = (r) => (r.action === 'add-src-to-list' || r.action === 'add-dst-to-list' ? `${r.action} ${r.list}${r.timeout ? ` for ${dur(r.timeout)}` : ''}` : r.action === 'clamp-mss' ? (r.mss ? `clamp-mss ${r.mss}` : 'clamp-mss to route MTU') : r.action === 'mark-connection' ? `mark-connection ${r.mark}` : r.to_addr ? `${r.action} → ${r.to_addr}${r.to_port ? ':' + r.to_port : ''}` : r.action)
+  const target = (r) => (r.action === 'add-src-to-list' || r.action === 'add-dst-to-list' ? `${r.action} ${r.list}${r.timeout ? ` for ${dur(r.timeout)}` : ''}` : r.action === 'clamp-mss' ? (r.mss ? `clamp-mss ${r.mss}` : 'clamp-mss to route MTU') : r.action === 'mark-connection' ? `mark-connection ${r.mark}` : r.action === 'set-dscp' ? `set-dscp ${r.set_dscp}` : r.to_addr ? `${r.action} → ${r.to_addr}${r.to_port ? ':' + r.to_port : ''}` : r.action)
 </script>
 
 <datalist id="lists">
@@ -89,7 +90,7 @@
     ]}
     fields={[
       { key: 'chain', label: 'Chain', type: 'select', options: chains, help: (d) => ({ input: 'Traffic addressed to this machine.', forward: 'Traffic passing through this machine to somewhere else.', output: 'Traffic this machine creates itself.', mangle: 'Traffic passing through, after routing. Used for MSS clamping.', 'mangle-in': 'Everything arriving, before the routing decision. Used to mark connections.', 'mangle-out': 'Traffic this machine sends, re-routed if its mark changes. Used to send replies back the way the request came.', dstnat: 'Rewrites the destination before routing: port forwarding.', srcnat: 'Rewrites the source on the way out: masquerade.' })[d.chain] },
-      { key: 'action', label: 'Action', type: 'select', options: actions, help: (d) => ({ accept: 'Let the packet through.', drop: 'Discard it silently.', reject: 'Discard it and tell the sender, so it fails fast.', return: 'Stop checking this chain.', masquerade: 'Use the outgoing interface\u2019s address as the source. srcnat chain only.', dnat: 'Send it to another address or port. dstnat chain only.', snat: 'Use a fixed address as the source. srcnat chain only.', 'clamp-mss': 'Lower the TCP segment size announced when a connection starts, so packets fit a smaller link and are not silently dropped. mangle chain only.', 'mark-connection': 'Stamp a number on the packet and its whole connection. A policy rule with the same fwmark can then route it. mangle-in or mangle-out chain.', 'restore-mark': 'Give the packet the mark its connection already has. Use it in mangle-out so replies are routed by the mark of the request.', 'add-src-to-list': 'Put the packet\u2019s source address in an address list, then carry on to the next rule. Match the list in another rule. Like MikroTik\u2019s add-src-to-address-list.', 'add-dst-to-list': 'Put the packet\u2019s destination address in an address list, then carry on to the next rule.' })[d.action] },
+      { key: 'action', label: 'Action', type: 'select', options: actions, help: (d) => ({ accept: 'Let the packet through.', drop: 'Discard it silently.', reject: 'Discard it and tell the sender, so it fails fast.', return: 'Stop checking this chain.', masquerade: 'Use the outgoing interface\u2019s address as the source. srcnat chain only.', dnat: 'Send it to another address or port. dstnat chain only.', snat: 'Use a fixed address as the source. srcnat chain only.', 'clamp-mss': 'Lower the TCP segment size announced when a connection starts, so packets fit a smaller link and are not silently dropped. mangle chain only.', 'mark-connection': 'Stamp a number on the packet and its whole connection. A policy rule with the same fwmark can then route it. mangle-in or mangle-out chain.', 'set-dscp': 'Write a DSCP number (0\u201363) into the packet\u2019s header. It survives NAT and tunnels, so another machine can match it with DSCP in a rule. mangle-in or mangle-out chain.', 'restore-mark': 'Give the packet the mark its connection already has. Use it in mangle-out so replies are routed by the mark of the request.', 'add-src-to-list': 'Put the packet\u2019s source address in an address list, then carry on to the next rule. Match the list in another rule. Like MikroTik\u2019s add-src-to-address-list.', 'add-dst-to-list': 'Put the packet\u2019s destination address in an address list, then carry on to the next rule.' })[d.action] },
       { key: 'in_iface', label: 'In interface', type: 'iface', mono: true, help: 'Only traffic that arrived on this interface. Empty matches any. A trailing * is a wildcard: wg* matches wg0, wgBridge1.', show: (d) => d.chain !== 'output' && d.chain !== 'srcnat' && d.chain !== 'mangle-out' },
       { key: 'out_iface', label: 'Out interface', type: 'iface', mono: true, help: 'Only traffic leaving through this interface. Empty matches any. A trailing * is a wildcard: wg* matches wg0, wgBridge1.', show: (d) => d.chain !== 'input' && d.chain !== 'dstnat' && d.chain !== 'mangle-in' },
       { key: 'src', label: 'Source', type: 'text', mono: true, placeholder: '10.0.0.0/16 or fd00::/64', help: 'Only traffic from this address or network.' },
@@ -99,17 +100,19 @@
       { key: 'family', label: 'Family', type: 'select', options: [{ value: '', label: 'both (or from addresses)' }, { value: 'ipv4', label: 'IPv4 only' }, { value: 'ipv6', label: 'IPv6 only' }], help: 'Leave on both unless the rule should only apply to one. Addresses above decide it automatically.' },
       { key: 'proto', label: 'Protocol', type: 'select', options: [{ value: '', label: 'any' }, 'tcp', 'udp', 'icmp', 'icmpv6'], help: 'Choose tcp or udp to match ports.' },
       { key: 'conn_state', label: 'Connection state', type: 'text', placeholder: 'established,related', help: 'Comma list of new, established, related, invalid. established,related lets replies to your own traffic through.' },
+      { key: 'dscp', label: 'DSCP', type: 'number', help: 'Only packets whose DSCP field is this number (1\u201363). 0 means any. Set by a set-dscp rule on another machine, it tells you which traffic came from where even after NAT.' },
       { key: 'src_port', label: 'Source port', type: 'text', placeholder: '1024-65535', help: 'One port, a range like 1000-2000, or a list like 80,443.', show: (d) => d.proto === 'tcp' || d.proto === 'udp' },
       { key: 'dst_port', label: 'Destination port', type: 'text', placeholder: '22 or 80,443', help: 'The port being connected to: one port, a range, or a list.', show: (d) => d.proto === 'tcp' || d.proto === 'udp' },
       { key: 'to_addr', label: 'To address', type: 'text', mono: true, help: 'The address to send matching traffic to.', show: (d) => d.action === 'dnat' || d.action === 'snat' },
       { key: 'to_port', label: 'To port', type: 'number', help: 'Optional. 0 keeps the original port.', show: (d) => d.action === 'dnat' || d.action === 'snat' },
       { key: 'mss', label: 'MSS', type: 'number', help: '0 fits the outgoing route\u2019s MTU (recommended, and what pppoe/tunnel clamping usually wants). Or give a fixed size such as 1300. An MSS already lower is never raised.', show: (d) => d.action === 'clamp-mss' },
       { key: 'mark', label: 'Mark', type: 'number', help: 'A number above 0, for example 1 for traffic from one link and 2 for the other. Create a policy rule with the same fwmark to route on it.', show: (d) => d.action === 'mark-connection' },
+      { key: 'set_dscp', label: 'Set DSCP to', type: 'number', help: 'A number from 0 to 63 written into the packet. Use a different number per kind of traffic you want to tell apart; 0 clears it. Leaves the ECN bits alone.', show: (d) => d.action === 'set-dscp' },
       { key: 'list', label: 'Add to list', type: 'text', mono: true, datalist: 'lists', placeholder: 'ssh-stage1', help: 'The address list to add to. It is created if it does not exist. A rule can match a list in the same rule (for example a rule that adds to stage2 only for addresses already in stage1).', show: (d) => d.action === 'add-src-to-list' || d.action === 'add-dst-to-list' },
       { key: 'timeout', label: 'Keep for (seconds)', type: 'number', help: '0 keeps the address until you remove it. Seeing the same address again starts the time over. 600 is ten minutes, 86400 a day.', show: (d) => d.action === 'add-src-to-list' || d.action === 'add-dst-to-list' },
       { key: 'comment', label: 'Comment', type: 'text', wide: true, help: 'Optional note for yourself. It also shows in nft list.' },
     ]}
-    blank={() => ({ chain: 'forward', action: 'accept', family: '', in_iface: '', out_iface: '', src: '', dst: '', proto: '', src_port: '', dst_port: '', conn_state: '', to_addr: '', to_port: 0, mss: 0, mark: 0, src_list: '', dst_list: '', list: '', timeout: 0, comment: '', disabled: false })}
+    blank={() => ({ chain: 'forward', action: 'accept', family: '', in_iface: '', out_iface: '', src: '', dst: '', proto: '', src_port: '', dst_port: '', conn_state: '', to_addr: '', to_port: 0, mss: 0, mark: 0, dscp: 0, set_dscp: 0, src_list: '', dst_list: '', list: '', timeout: 0, comment: '', disabled: false })}
   />
 
   <section class="card">

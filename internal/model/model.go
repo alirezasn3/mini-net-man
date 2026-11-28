@@ -193,6 +193,17 @@ const (
 	ActionRestoreMark    = "restore-mark"
 )
 
+// ActionSetDSCP rewrites the DSCP field (the upper six bits of the IPv4 TOS byte
+// or IPv6 traffic class) of the packet to FWRule.SetDSCP, leaving the ECN bits
+// alone. It survives NAT and tunnels, so another machine can recognise traffic
+// that was tagged here (FWRule.DSCP matches it) even after masquerading hid the
+// source address. mangle-in and mangle-out only; later rules still see the
+// packet, as with marking.
+const ActionSetDSCP = "set-dscp"
+
+// MaxDSCP is the largest DSCP value (it is six bits).
+const MaxDSCP = 63
+
 // Address lists. add-src-to-list and add-dst-to-list put the packet's source or
 // destination address into the list named by FWRule.List, for FWRule.Timeout
 // seconds (0 means until removed). Matching goes on afterwards, as in MikroTik's
@@ -218,7 +229,7 @@ const (
 type FWRule struct {
 	ID        string `yaml:"id" json:"id"`
 	Chain     string `yaml:"chain" json:"chain"`   // input|forward|output|mangle|mangle-in|mangle-out|dstnat|srcnat
-	Action    string `yaml:"action" json:"action"` // accept|drop|reject|masquerade|dnat|snat|return|clamp-mss|mark-connection|restore-mark
+	Action    string `yaml:"action" json:"action"` // accept|drop|reject|masquerade|dnat|snat|return|clamp-mss|mark-connection|restore-mark|set-dscp
 	InIface   string `yaml:"in_iface,omitempty" json:"in_iface"`
 	OutIface  string `yaml:"out_iface,omitempty" json:"out_iface"`
 	Src       string `yaml:"src,omitempty" json:"src"`
@@ -232,6 +243,8 @@ type FWRule struct {
 	ToPort    int    `yaml:"to_port,omitempty" json:"to_port"`       // dnat/snat target port
 	MSS       int    `yaml:"mss,omitempty" json:"mss"`               // clamp-mss: size to clamp to; 0 = fit the route\'s MTU
 	Mark      uint32 `yaml:"mark,omitempty" json:"mark"`             // mark-connection: the mark to set
+	DSCP      int    `yaml:"dscp,omitempty" json:"dscp"`             // match: the packet's DSCP is this (0 = don't match)
+	SetDSCP   int    `yaml:"set_dscp,omitempty" json:"set_dscp"`     // set-dscp: the DSCP to write (0 clears it)
 	SrcList   string `yaml:"src_list,omitempty" json:"src_list"`     // match: source is in this address list ("!name": is not)
 	DstList   string `yaml:"dst_list,omitempty" json:"dst_list"`     // match: destination is in this address list ("!name": is not)
 	List      string `yaml:"list,omitempty" json:"list"`             // add-src-to-list, add-dst-to-list: the list to add to

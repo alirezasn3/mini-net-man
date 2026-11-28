@@ -175,22 +175,24 @@ One nftables table, `inet mini-net-man`, replaced atomically on every change. A 
 | Field | Meaning |
 |---|---|
 | `chain` | `input`, `forward`, `output`; `dstnat` (before routing) and `srcnat` (after routing); `mangle` (forwarded traffic, for MSS clamping); `mangle-in` (everything arriving, before routing) and `mangle-out` (locally created traffic), both for connection marking. Required. |
-| `action` | `accept`, `drop`, `reject`, `return`; `masquerade`, `snat`, `dnat`; `clamp-mss`; `mark-connection`, `restore-mark`; `add-src-to-list`, `add-dst-to-list`. Required. |
+| `action` | `accept`, `drop`, `reject`, `return`; `masquerade`, `snat`, `dnat`; `clamp-mss`; `mark-connection`, `restore-mark`, `set-dscp`; `add-src-to-list`, `add-dst-to-list`. Required. |
 | `in_iface`, `out_iface` | Interface name; a trailing `*` is a wildcard (`wg*`). Only use `in_iface` where packets arrive (not in `output`, `srcnat` or `mangle-out`) and `out_iface` where they leave (not in `input`, `dstnat` or `mangle-in`); the panel hides them elsewhere, and the API does not check. |
 | `src`, `dst` | Address or network. |
 | `family` | `ipv4` or `ipv6`; empty is both. |
 | `proto` | `tcp`, `udp`, `icmp` or `icmpv6`. Ports need `tcp` or `udp`. |
 | `src_port`, `dst_port` | `80`, `1000-2000` or `80,443`. |
 | `conn_state` | Comma list of `new`, `established`, `related`, `invalid`. |
+| `dscp` (number) | Match packets whose DSCP field (the upper six bits of the IPv4 TOS byte or IPv6 traffic class) is this value, 1 to 63. `0` ignores it. Works in every chain; applies to IPv4 and IPv6 each in their own form. |
 | `to_addr`, `to_port` (number) | The target of `dnat` and `snat`. `to_port` 0 keeps the port. |
 | `mss` (number) | For `clamp-mss`: 536 to 9000, or `0` to fit the outgoing route's MTU. |
 | `mark` (number) | For `mark-connection`: above 0. |
+| `set_dscp` (number) | For `set-dscp`: the DSCP to write, 0 to 63 (0 clears it). The ECN bits are left alone. |
 | `src_list`, `dst_list` | Match traffic whose source / destination is in this address list. A leading `!` means "not in the list": `!allowed`. A list nobody has filled matches nothing. |
 | `list` | For `add-src-to-list` and `add-dst-to-list`: the list to add to (created if needed). |
 | `timeout` (number) | For those actions: seconds the address stays, 0 to 31536000. `0` keeps it until removed; seeing it again restarts the time. |
 | `comment`, `disabled` | |
 
-Which actions go in which chain: `masquerade` and `snat` in `srcnat`; `dnat` in `dstnat`; `clamp-mss` only in `mangle`; marking and the add-to-list actions in `mangle-in` and `mangle-out` (the add actions work in every chain except `mangle`). The add-to-list actions don't stop the packet: later rules still see it, as in MikroTik. The same goes for `mark-connection` and `restore-mark`: no rule in `mangle-in` or `mangle-out` ends the chain, so when several marking rules match the last one wins. The server explains a mismatch in the `400`. `GET /api/firewall/ruleset` shows the generated nft text.
+Which actions go in which chain: `masquerade` and `snat` in `srcnat`; `dnat` in `dstnat`; `clamp-mss` only in `mangle`; marking, `set-dscp` and the add-to-list actions in `mangle-in` and `mangle-out` (the add actions work in every chain except `mangle`). The add-to-list actions don't stop the packet: later rules still see it, as in MikroTik. The same goes for `mark-connection` and `restore-mark`: no rule in `mangle-in` or `mangle-out` ends the chain, so when several marking rules match the last one wins. The server explains a mismatch in the `400`. `GET /api/firewall/ruleset` shows the generated nft text.
 
 ### Bridges: `/api/bridges`
 
