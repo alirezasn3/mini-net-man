@@ -85,6 +85,7 @@
     columns={[
       { key: 'chain', label: 'Chain', mono: true, sortBy: (r) => chains.indexOf(r.chain) },
       { key: 'action', label: 'Action', mono: true, render: target },
+      { key: 'set_dscp', label: 'Set DSCP to', type: 'number', help: 'A number from 0 to 63 written into the packet. Use a different number per kind of traffic you want to tell apart; 0 clears it. Leaves the ECN bits alone.', show: (d) => d.action === 'set-dscp' },
       { key: 'match', label: 'Match', mono: true, render: match },
       { key: 'comment', label: 'Comment' },
     ]}
@@ -100,14 +101,13 @@
       { key: 'family', label: 'Family', type: 'select', options: [{ value: '', label: 'both (or from addresses)' }, { value: 'ipv4', label: 'IPv4 only' }, { value: 'ipv6', label: 'IPv6 only' }], help: 'Leave on both unless the rule should only apply to one. Addresses above decide it automatically.' },
       { key: 'proto', label: 'Protocol', type: 'select', options: [{ value: '', label: 'any' }, 'tcp', 'udp', 'icmp', 'icmpv6'], help: 'Choose tcp or udp to match ports.' },
       { key: 'conn_state', label: 'Connection state', type: 'text', placeholder: 'established,related', help: 'Comma list of new, established, related, invalid. established,related lets replies to your own traffic through.' },
-      { key: 'dscp', label: 'DSCP', type: 'number', help: 'Only packets whose DSCP field is this number (1\u201363). 0 means any. Set by a set-dscp rule on another machine, it tells you which traffic came from where even after NAT.' },
+      { key: 'dscp', label: 'Only if packet DSCP is', type: 'number', help: 'A match, not a tag: only packets that already carry this DSCP number (1\u201363). 0 means any. To tag packets use the set-dscp action and Set DSCP to, not this. Set by a set-dscp rule on another machine, it tells you which traffic came from where even after NAT.' },
       { key: 'src_port', label: 'Source port', type: 'text', placeholder: '1024-65535', help: 'One port, a range like 1000-2000, or a list like 80,443.', show: (d) => d.proto === 'tcp' || d.proto === 'udp' },
       { key: 'dst_port', label: 'Destination port', type: 'text', placeholder: '22 or 80,443', help: 'The port being connected to: one port, a range, or a list.', show: (d) => d.proto === 'tcp' || d.proto === 'udp' },
       { key: 'to_addr', label: 'To address', type: 'text', mono: true, help: 'The address to send matching traffic to.', show: (d) => d.action === 'dnat' || d.action === 'snat' },
       { key: 'to_port', label: 'To port', type: 'number', help: 'Optional. 0 keeps the original port.', show: (d) => d.action === 'dnat' || d.action === 'snat' },
       { key: 'mss', label: 'MSS', type: 'number', help: '0 fits the outgoing route\u2019s MTU (recommended, and what pppoe/tunnel clamping usually wants). Or give a fixed size such as 1300. An MSS already lower is never raised.', show: (d) => d.action === 'clamp-mss' },
       { key: 'mark', label: 'Mark', type: 'number', help: 'A number above 0, for example 1 for traffic from one link and 2 for the other. Create a policy rule with the same fwmark to route on it.', show: (d) => d.action === 'mark-connection' },
-      { key: 'set_dscp', label: 'Set DSCP to', type: 'number', help: 'A number from 0 to 63 written into the packet. Use a different number per kind of traffic you want to tell apart; 0 clears it. Leaves the ECN bits alone.', show: (d) => d.action === 'set-dscp' },
       { key: 'list', label: 'Add to list', type: 'text', mono: true, datalist: 'lists', placeholder: 'ssh-stage1', help: 'The address list to add to. It is created if it does not exist. A rule can match a list in the same rule (for example a rule that adds to stage2 only for addresses already in stage1).', show: (d) => d.action === 'add-src-to-list' || d.action === 'add-dst-to-list' },
       { key: 'timeout', label: 'Keep for (seconds)', type: 'number', help: '0 keeps the address until you remove it. Seeing the same address again starts the time over. 600 is ten minutes, 86400 a day.', show: (d) => d.action === 'add-src-to-list' || d.action === 'add-dst-to-list' },
       { key: 'comment', label: 'Comment', type: 'text', wide: true, help: 'Optional note for yourself. It also shows in nft list.' },
