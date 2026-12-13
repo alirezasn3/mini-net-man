@@ -273,7 +273,18 @@ All `GET`, all safe for a read-only token.
 | `GET /api/connections` | The connection-tracking table. Parameters: `q` (text search), `proto`, `kind` (`forwarded`, `incoming`, `outgoing`), `state`, `client`, `sort` (`client`, `data`, `expiry`, `dest`), `limit` (default 500, at most 5000). Returns `info` (`available`, `count`, `max`, `acct`), a `summary` (totals, `by_state`, `clients`, `exits`, byte totals) and `conns`. Each connection has the addresses and ports in both directions, `state`, `timeout` (seconds left), optional `bytes_out` and `bytes_in` (when counting is on), and `kind`, `client`, `nat` and `via` worked out by the server. When tracking isn't active, `info.available` is `false` and `conns` is empty. |
 | `GET /api/firewall/ruleset` | `{"desired": "...", "live": "..."}`: the nft text mini-net-man would load, and what is loaded now. |
 | `GET /api/generated` | Routes, rules and firewall entries made automatically (currently the helper rules for health checks). |
+| `GET /api/services` | systemd services: `{"available": true, "units": [{"name", "description", "load", "active", "sub", "enabled", "network", "risk", "risk_actions"}]}`. `active` is `active`, `inactive`, `failed`, ...; `enabled` is the boot setting (`enabled`, `disabled`, `static`, `masked`, ...) or empty when unknown. Where systemd isn't the init system: `{"available": false, "reason": "...", "units": []}`. |
+| `GET /api/services/{name}/status` | `{"status": "..."}`: the text of `systemctl status`. `{name}` is the unit, such as `ssh.service`; only `.service` names are accepted. |
+| `GET /api/services/{name}/logs` | `{"logs": "..."}`: the last lines of the journal. Parameter `lines` (default 100, at most 1000). |
 | `GET /api/me` | `{"user": "token:<name>"}` for a token, or the login name for a session. A cheap way to test a token. |
+
+## Services: `/api/services`
+
+Changes need a logged-in session; a token (even a full one) gets `403 {"error":"this needs a logged-in session, not an API token"}`.
+
+`POST /api/services/{name}/{action}` with `action` one of `start`, `stop`, `restart`, `enable`, `disable`. The body is optional: `{"confirm": true}`. Returns `{"ok": true}`, or `400` with systemctl's message when it fails.
+
+Some actions can cut the machine or this panel off, so they are refused with `409 {"error": "...", "needs_confirm": true}` unless the body has `"confirm": true`: `stop` and `disable` of `ssh.service`, `sshd.service` and `mini-net-man.service`; `stop`, `restart` and `disable` of `systemd-networkd.service`, `NetworkManager.service`, `networking.service`, `systemd-resolved.service` and `wg-quick@*`. Each unit in the list says which in `risk` (the warning) and `risk_actions`. Restarting `mini-net-man.service` is allowed without confirming and is queued, so the reply comes before the panel restarts.
 
 ## Panel, accounts and updates
 

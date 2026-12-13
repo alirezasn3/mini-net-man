@@ -10,6 +10,7 @@
   import Ports from './pages/Ports.svelte'
   import Connections from './pages/Connections.svelte'
   import Tuning from './pages/Tuning.svelte'
+  import Services from './pages/Services.svelte'
   import Import from './pages/Import.svelte'
   import Settings from './pages/Settings.svelte'
 
@@ -23,6 +24,7 @@
     { path: 'ports', label: 'Ports', comp: Ports },
     { path: 'connections', label: 'Connections', comp: Connections },
     { path: 'tuning', label: 'Tuning', comp: Tuning },
+    { path: 'services', label: 'Services', comp: Services },
     { path: 'import', label: 'Import', comp: Import },
     { path: 'settings', label: 'Settings', comp: Settings },
   ]

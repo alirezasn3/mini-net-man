@@ -25,6 +25,7 @@ import (
 	"github.com/alirezasn3/mini-net-man/internal/kernel"
 	"github.com/alirezasn3/mini-net-man/internal/model"
 	"github.com/alirezasn3/mini-net-man/internal/netmgr"
+	"github.com/alirezasn3/mini-net-man/internal/services"
 	"github.com/alirezasn3/mini-net-man/internal/update"
 	"golang.org/x/crypto/bcrypt"
 )
@@ -35,6 +36,7 @@ type Server struct {
 	ui   fs.FS // may be nil
 	sess *sessions
 	mock bool
+	svc  services.Manager
 
 	configPath string
 	scan       *importer.Proposal
@@ -52,7 +54,11 @@ type Server struct {
 
 func New(eng *engine.Engine, ui fs.FS, configPath string, mock bool, version string, log *slog.Logger) *Server {
 	exe, _ := update.Executable()
-	return &Server{eng: eng, ui: ui, configPath: configPath, mock: mock, version: version, exe: exe, log: log, sess: newSessions()}
+	var svc services.Manager = services.NewSystemd(ownUnit)
+	if mock {
+		svc = services.NewMock()
+	}
+	return &Server{eng: eng, ui: ui, configPath: configPath, mock: mock, svc: svc, version: version, exe: exe, log: log, sess: newSessions()}
 }
 
 type ctxKey struct{}
@@ -162,6 +168,11 @@ func (s *Server) Handler() http.Handler {
 	authed.HandleFunc("GET /api/tokens", s.tokenList)
 	authed.HandleFunc("POST /api/tokens", s.tokenCreate)
 	authed.HandleFunc("DELETE /api/tokens/{id}", s.tokenDelete)
+
+	authed.HandleFunc("GET /api/services", s.servicesList)
+	authed.HandleFunc("GET /api/services/{name}/status", s.serviceStatus)
+	authed.HandleFunc("GET /api/services/{name}/logs", s.serviceLogs)
+	authed.HandleFunc("POST /api/services/{name}/{action}", s.serviceAction)
 
 	authed.HandleFunc("GET /api/tuning", s.tuningList)
 	authed.HandleFunc("PUT /api/tuning/{id}", s.tuningSet)

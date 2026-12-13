@@ -15,6 +15,7 @@ A small web-managed Linux networking tool in the style of MikroTik RouterOS. One
 - **Ports**: which program is listening on which port (like `ss -tulnp`), and whether it is reachable from every interface or only this machine.
 - **Connections**: the kernel's connection-tracking table: every connection, including your VPN clients' traffic passing through. Each shows its source, the exit interface and the NAT applied, and optionally bytes up and down. Filter by client, state or protocol.
 - **Tuning**: a curated set of kernel settings for a VPN gateway or router: BBR congestion control, queue discipline, socket buffers, MTU probing, connection-tracking size and timeouts, reverse-path filtering, ICMP redirects. Each has an explanation and a recommended value.
+- **Services**: the systemd services on the machine, networking ones first: whether each is running, failed or enabled at boot, with start, stop, restart, enable and disable, and its status and recent log lines. Stopping something that can cut you off (SSH, the network manager, a WireGuard tunnel, this panel) asks first. Needs systemd; elsewhere the page says so.
 - **Import**: adopts existing `ip rule`/`ip route`, `iptables-save`, ufw and iptables-persistent rules, and lists the ones it can't convert with the reason for each (a module with no equivalent, a jump to another chain, a negated match, ufw rate limiting, ...).
 - **Safe mode**: changes revert automatically unless you confirm, or if the browser disconnects.
 
@@ -154,6 +155,16 @@ MikroTik's `/ip firewall mangle ... action=change-mss new-mss=1300` is a rule wi
 - Match with *Out interface* set to the exit (`wgBridge0`, `ppp0`). A rule with no interface clamps every forwarded connection, each to its own outgoing route.
 - It acts on forwarded traffic only. The machine's own connections already pick their MSS from the route.
 - A rule with *Out interface* set to the exit only sees what leaves through it: the SYN going out, which is what keeps downloads from stalling. The far side's SYN-ACK comes back in through the exit and leaves towards the client, so that rule doesn't touch it. If uploads still stall, add a second rule with *In interface* set to the exit and a fixed MSS 40 below its MTU (1380 for MTU 1420; 1360 for IPv6).
+
+## Services
+
+The **Services** page manages systemd services (`.service` units) through `systemctl` and `journalctl`, so it works wherever systemd is the init system and says so when it isn't (a container, Alpine/OpenRC).
+
+- The list is every service systemd knows about, installed ones included. **Failed** services sort first, then networking ones (`wg-quick@*`, hostapd, dnsmasq, systemd-networkd, NetworkManager, ...), then the rest by name.
+- **Start**, **Stop** and **Restart** act now. **Enable** and **Disable** only decide whether it starts at boot.
+- **Logs** shows `systemctl status` and the last 50 to 1000 journal lines.
+- These actions ask for confirmation first, and the server insists on it too: stop or disable of SSH and of this panel; stop, restart or disable of `systemd-networkd`, `NetworkManager`, `systemd-resolved` and `wg-quick@*`. Restarting the panel is allowed and the page reconnects. Use **Safe mode** first if you are not sure, since a stopped network service can take this panel with it.
+- Starting and stopping needs a logged-in session. API tokens can list services and read status and logs, but not change anything. Every change is written to the service log with the user.
 
 ## Kernel tuning
 

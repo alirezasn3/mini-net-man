@@ -202,7 +202,8 @@ func bearer(h string) (string, bool) {
 }
 
 // sessionOnly lists what a token may never do, whatever its scope: managing
-// logins and tokens, locking the panel's own address list, replacing the binary.
+// logins and tokens, locking the panel's own address list, replacing the binary,
+// starting and stopping services.
 func sessionOnly(method, path string) bool {
 	switch {
 	case path == "/api/password", path == "/api/username", path == "/api/update/install":
@@ -210,6 +211,10 @@ func sessionOnly(method, path string) bool {
 	case path == "/api/tokens", strings.HasPrefix(path, "/api/tokens/"):
 		return true
 	case path == "/api/settings/web" && method != http.MethodGet:
+		return true
+	case strings.HasPrefix(path, "/api/services/") && method != http.MethodGet:
+		// Starting and stopping services is root on the machine, which no
+		// token should hold.
 		return true
 	}
 	return false
